@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Todos</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Todos</h1>
+      <form id="new-todo">
+        <label>New todo <input name="title" placeholder="What needs doing?" autocomplete="off" /></label>
+        <label>
+          Priority
+          <select name="priority">
+            <option>High</option>
+            <option selected>Normal</option>
+            <option>Low</option>
+          </select>
+        </label>
+        <button type="submit">Add</button>
+      </form>
+      <p id="error" role="alert"></p>
+      <nav aria-label="Filter">
+        <a href="/">All</a>
+        <a href="/?filter=active">Active</a>
+        <a href="/?filter=completed">Completed</a>
+      </nav>
+      <ul id="todos"></ul>
+      <p data-testid="counter" id="counter"></p>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
