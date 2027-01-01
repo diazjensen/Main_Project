@@ -60,11 +60,34 @@ class Element(Model):
 
     id: ElementId
     locators: Annotated[list[Locator], Field(min_length=1)]
+    role: str | None = None
+    name: str | None = None
+    options: list[str] = []  # The choices of a select.
 
     @model_validator(mode="after")
     def sort_locators(self) -> Self:
         self.locators.sort(key=lambda locator: LOCATOR_ORDER.index(locator.by))
         return self
+
+
+class SitePage(Model):
+    id: Annotated[str, Field(pattern=r"^p\d+$")]
+    url: str
+    title: str
+    depth: int  # Number of links from the start page.
+    text: str  # The start of the visible text.
+    elements: list[Element]
+
+
+class SkippedLink(Model):
+    url: str
+    reason: str
+
+
+class SiteMap(Model):
+    start_url: str
+    pages: Annotated[list[SitePage], Field(min_length=1)]
+    skipped: list[SkippedLink]
 
 
 class Step(Model):

@@ -58,5 +58,32 @@ Known limits:
 
 Last verify.sh: exit 0, 2027-01-01, commit "Phase 1: models, LLM wrapper and executor"
 
+## Phase 2: Basic explorer
+Status: done
+Checks (`test_explorer.py`):
+- [x] A Playwright crawl returns pages and elements as valid JSON
+- [x] It stays on the same origin, and within 15 pages and depth 3
+- [x] It never submits a form and skips logout, delete and pay links
+- [x] Internal addresses are blocked, including after a redirect
+
+Failures fixed:
+- Cause: an element that disappeared while it was being described made the whole page unusable, and shifted the CSS path of its siblings | Fix: list the page once more, then leave out what is still missing | Test: `test_element_that_disappears_is_left_out`
+- Test corrected: the test for late content passed without waiting, because the test server answered at once. The server is now slow.
+
+Proved by breaking: 14 breaks in separate copies, each caught by a test. The `no-settle` break was repeated after the test correction.
+
+Decisions:
+- The explorer only opens addresses found in links. It never clicks.
+- Every locator in the site map was checked to find exactly that element. The CSS path is always kept as the last choice.
+- A page that fails to open also counts towards the 15, so the site never gets more than 15 page visits.
+- Skipped links are listed in the site map with the reason.
+- Browser helpers used by both the explorer and the executor moved to `core/browser.py`.
+
+Known limits:
+- Pages that open only through a button, without a link, are not found. Elements inside frames and shadow DOM are not listed.
+- Risky words are English only. A harmless-looking link that redirects to a logout page is still opened.
+
+Last verify.sh: exit 0, 2027-01-01, commit "Phase 2: basic explorer"
+
 ## Next
-Phase 2: Basic explorer. Not started.
+Phase 3: Planner and generator. Not started. Its live tests need an LLM: Ollama or Gemini, not chosen yet.

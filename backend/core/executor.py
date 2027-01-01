@@ -6,19 +6,19 @@ the page HTML, console errors and the network log.
 
 import asyncio
 import json
-import logging
 import re
 import secrets as random
 import time
 from collections.abc import Coroutine, Iterable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urljoin
 
 from playwright.async_api import Browser, Page, async_playwright, expect
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator as PageLocator
 
+from core.browser import SETTLE_LIMIT, clean_message, find, launch, new_context, within
 from core.config import Settings
 from core.evidence import Recorder, Redactor
 from core.guard import FilterProxy
@@ -33,41 +33,12 @@ from core.models import (
     TestResult,
 )
 
-logger = logging.getLogger(__name__)
-
-SETTLE_LIMIT = 3
 CLOSE_TIMEOUT = 10
-LAUNCH_ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
 RUN_ID = re.compile(r"^[\w-]+$")
-COLOR_CODE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class StepFailed(Exception):
     """The step could not be done, or its expectation was not met."""
-
-
-async def within[T](seconds: float, work: Coroutine[Any, Any, T]) -> T:
-    """Return the result of a browser operation, or raise TimeoutError when time is up.
-
-    asyncio.timeout is not enough here: a cancelled Playwright call waits for the browser to
-    confirm, and a page that hangs never does. So this stops waiting and leaves the cancelled
-    call to end when the browser closes.
-    """
-    task = asyncio.create_task(work)
-    try:
-        done, _ = await asyncio.wait({task}, timeout=seconds)
-        if not done:
-            raise TimeoutError
-        return task.result()
-    finally:
-        if not task.done():
-            task.cancel()
-            task.add_done_callback(log_late_error)
-
-
-def log_late_error(task: asyncio.Task[Any]) -> None:
-    if not task.cancelled() and (error := task.exception()):
-        logger.debug("browser operation failed after its time limit: %r", error)
 
 
 async def run_test(
@@ -141,9 +112,7 @@ class AttemptRunner:
         ):
             try:
                 async with asyncio.timeout(self.settings.test_timeout):
-                    browser = await playwright.chromium.launch(
-                        proxy={"server": proxy.url}, args=LAUNCH_ARGS
-                    )
+                    browser = await launch(playwright, proxy)
                     page, recorder = await self._open_page(browser)
                     for step in self.steps:
                         failed_step = len(self.results)
@@ -171,7 +140,7 @@ class AttemptRunner:
         )
 
     def _clean_error(self, error: Exception) -> str:
-        return self.redactor.clean(COLOR_CODE.sub("", str(error))).strip()
+        return self.redactor.clean(clean_message(error))
 
     async def _close(self, browser: Browser) -> None:
         try:
@@ -181,9 +150,7 @@ class AttemptRunner:
             self.notes.append(f"The browser did not close normally: {self._clean_error(e)}")
 
     async def _open_page(self, browser: Browser) -> tuple[Page, Recorder]:
-        # Requests made by a service worker would not be recorded.
-        context = await browser.new_context(accept_downloads=False, service_workers="block")
-        context.set_default_timeout(self.wait_ms)
+        context = await new_context(browser, self.wait_ms)
         self.recorder = Recorder(context)
         self.page = await context.new_page()
         return self.page, self.recorder
@@ -342,22 +309,3 @@ class AttemptRunner:
         self.evidence.append(
             Evidence.model_validate({"id": evidence_id, "kind": kind, "path": path.as_posix()})
         )
-
-
-def find(page: Page, locator: Locator, *, exact: bool = False) -> PageLocator:
-    """Turn our locator into Playwright's. Roles always need the exact name."""
-    value = locator.value
-    match locator.by:
-        case "test_id":
-            return page.get_by_test_id(value)
-        case "role":
-            # Playwright lists every ARIA role in its type; ours is checked by the browser.
-            return page.get_by_role(cast(Any, value), name=locator.name, exact=True)
-        case "label":
-            return page.get_by_label(value, exact=exact)
-        case "placeholder":
-            return page.get_by_placeholder(value, exact=exact)
-        case "text":
-            return page.get_by_text(value, exact=exact)
-        case "css":
-            return page.locator(f"css={value}")

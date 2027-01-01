@@ -80,6 +80,11 @@ class Site:
                     self.end_headers()
                     self.wfile.write((page or "").encode())
 
+            def do_POST(self) -> None:
+                site.hits.append(f"POST {self.path}")
+                self.send_response(204)
+                self.end_headers()
+
             def log_message(self, format: str, *args: object) -> None:
                 """Keep test output quiet."""
 
