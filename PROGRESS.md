@@ -86,7 +86,7 @@ Known limits:
 Last verify.sh: exit 0, 2027-01-01, commit "Phase 2: basic explorer"
 
 ## Phase 3: Planner and generator
-Status: in progress. Everything is built, but the live tests with Gemini have not run yet: no API key is saved.
+Status: in progress. Everything is built, but the live tests have not all passed yet with the normal Gemini connection.
 Checks (with saved LLM answers):
 - [x] Requirements are split into `R1`, `R2` and so on, and vague ones are marked not testable (`test_planner.py`)
 - [x] Every test case has a requirement ID and an expected result (`test_planner.py`)
@@ -96,6 +96,11 @@ Checks (with saved LLM answers):
 
 Failures fixed:
 - Cause: `demo_apps/REQUIREMENTS.md` said that `todo_buggy` has bugs, which would be a hint to the LLM | Fix: moved to `BUGS.md` | Test: `test_buggy_app_does_not_give_the_bugs_away` also reads the requirements
+- Cause: `expect_text` read raw page text, where neighbouring elements run together ("Urgent taskHigh") | Fix: compare the text that the user sees, ignoring case | Test: `test_expected_text_is_compared_with_what_the_user_sees`
+- Cause: a test was marked risky because the typed todo was "Buy groceries" | Fix: example text that is typed does not count | Test: `test_typed_text_does_not_make_a_test_risky`
+- Test corrected: the live requirements test expected exactly 9 testable requirements, but splitting "pressing Enter or clicking Add" into two is valid
+
+First live trial (`gemini-3.6-flash`, through Google's OpenAI-compatible address): 14 tests planned for `todo_good`, 13 passed. The failure was the `expect_text` bug above.
 
 Proved by breaking: 13 breaks in separate copies, each caught by a test.
 

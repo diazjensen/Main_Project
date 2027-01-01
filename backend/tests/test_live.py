@@ -24,10 +24,10 @@ def test_requirements_are_split_and_vague_ones_marked() -> None:
         "\nEach new visitor", "10. The app is modern and pleasant to use.\n\nEach new visitor"
     )
     found = asyncio.run(split_requirements(LLM(build_model(FileSettings())), text))
-    assert [(item.id, item.testable) for item in found] == [
-        *((f"R{number}", True) for number in range(1, 10)),
-        ("R10", False),
-    ]
+    # The LLM may split "pressing Enter or clicking Add" into two requirements.
+    assert len(found) >= 10
+    assert [item.text for item in found if not item.testable] == [found[-1].text]
+    assert "pleasant" in found[-1].text
 
 
 def run(url: str, storage: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, dict[str, str]]:

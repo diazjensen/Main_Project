@@ -79,6 +79,22 @@ def test_risky_actions_are_marked_even_if_the_llm_does_not() -> None:
     assert [case.risky for case in cases] == [False, True]
 
 
+@pytest.mark.parametrize(
+    ("action", "risky"),
+    [
+        ("Type 'Buy groceries' into the New todo field", False),
+        ('Add a todo named "Pay rent"', False),
+        ("Click the 'Delete' button", True),
+        ("Type 'x' and click 'Delete'", True),
+        ("Buy the first product", True),
+    ],
+)
+def test_typed_text_does_not_make_a_test_risky(action: str, risky: bool) -> None:
+    case = {**ADD_CASE, "actions": [action]}
+    _, cases = plan({"tests": [case, DELETE_CASE]})
+    assert cases[0].risky is risky
+
+
 def test_nothing_testable_means_no_tests_and_no_llm_call() -> None:
     llm = SavedLLM()
     assert asyncio.run(plan_tests(llm, REQUIRED[2:], SITE, "")) == []

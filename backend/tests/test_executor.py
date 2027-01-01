@@ -340,6 +340,21 @@ def test_action_falls_back_to_the_next_locator(tmp_path: Path, site: Site) -> No
     assert result.status == "passed", result.attempts[-1].error
 
 
+def test_expected_text_is_compared_with_what_the_user_sees(tmp_path: Path, site: Site) -> None:
+    site.pages[
+        "/"
+    ] = """<ul><li style="display: flex; gap: 1rem"><b>Pay rent</b><i>High</i></li></ul>
+        <p>Total<span style="display: none">hidden</span> <span>5</span></p>
+        <button style="text-transform: uppercase">Save</button>"""
+    expected = [("li", "Pay rent High"), ("p", "Total 5"), ("button", "Save")]
+    steps = [
+        {"action": "expect_text", "locator": {"by": "css", "value": css}, "value": value}
+        for css, value in expected
+    ]
+    result = run(tmp_path, site.url, *steps, step_timeout=1)
+    assert result.status == "passed", result.attempts[-1].error
+
+
 def test_expectation_does_not_fall_back(tmp_path: Path, site: Site) -> None:
     """Otherwise a missing element could pass by matching something else."""
     site.pages["/"] = "<p>Hello</p>"

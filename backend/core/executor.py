@@ -228,7 +228,11 @@ class AttemptRunner:
             case "expect_hidden":
                 await expect(visible).to_have_count(0, timeout=self.wait_ms)
             case "expect_text":
-                await expect(visible).to_contain_text(value, timeout=self.wait_ms)
+                # Inner text is what the user sees: it leaves out hidden parts and separates
+                # neighbours. Styles can change its case, so case is ignored.
+                await expect(visible).to_contain_text(
+                    value, use_inner_text=True, ignore_case=True, timeout=self.wait_ms
+                )
             case "expect_count":
                 await expect(visible).to_have_count(int(value), timeout=self.wait_ms)
             case _:

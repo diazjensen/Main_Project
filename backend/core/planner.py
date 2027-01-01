@@ -1,6 +1,7 @@
 """Splits requirements and plans test cases for them."""
 
 import json
+import re
 from typing import Annotated, Self
 
 from pydantic import Field, model_validator
@@ -10,6 +11,8 @@ from core.llm import LLM
 from core.models import Model, Requirement, SiteMap, TestCase, TestDraft, Text
 
 MAX_TESTS = 40
+# Example text that the tester types, as in: Type 'Buy milk' into the field
+TYPED = re.compile(r"\b(type|enter|named|called|titled|title)\b[^'\"]{0,20}(['\"]).*?\2", re.I)
 
 SPLIT = """\
 You prepare software requirements for testing in a web browser.
@@ -102,7 +105,8 @@ async def plan_tests(
 
 def is_risky(draft: TestDraft) -> bool:
     """Do not rely on the LLM alone: risky tests need separate approval."""
-    return draft.risky or risky_word(" ".join([draft.title, *draft.actions])) is not None
+    actions = [TYPED.sub(" ", action) for action in draft.actions]
+    return draft.risky or risky_word(" ".join([draft.title, *actions])) is not None
 
 
 def describe_site(site_map: SiteMap) -> list[dict[str, object]]:
