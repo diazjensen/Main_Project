@@ -76,6 +76,7 @@ class SitePage(Model):
     title: str
     depth: int  # Number of links from the start page.
     text: str  # The start of the visible text.
+    outline: str  # The visible HTML, without styles, scripts and values, and shortened.
     elements: list[Element]
 
 

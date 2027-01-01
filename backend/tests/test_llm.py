@@ -8,6 +8,7 @@ import json
 
 import pytest
 from pydantic import BaseModel, SecretStr
+from pydantic_ai import ModelProfile
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -42,6 +43,21 @@ class SavedAnswers:
 
 def ask(answers: SavedAnswers) -> Diagnosis:
     return asyncio.run(LLM(FunctionModel(answers)).ask(Diagnosis, "Diagnose.", "It failed."))
+
+
+def test_thinking_effort_is_passed_on() -> None:
+    """Without a limit, reasoning models can think for minutes about a simple answer."""
+    seen = []
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(info.model_request_parameters.thinking)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, GOOD)])
+
+    model = FunctionModel(answer, profile=ModelProfile(supports_thinking=True))
+    asyncio.run(LLM(model).ask(Diagnosis, "Diagnose.", "It failed."))
+    asyncio.run(LLM(model, "high").ask(Diagnosis, "Diagnose.", "It failed."))
+    assert seen == ["low", "high"]
+    assert Settings().llm_thinking == "low"
 
 
 def test_valid_answer_needs_one_call() -> None:
@@ -80,12 +96,64 @@ def test_steps_are_validated_too() -> None:
     assert answers.calls == 2
 
 
-def test_provider_error_is_reported_cleanly() -> None:
-    def fail(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        raise ModelHTTPError(503, "saved", None)
+class Busy:
+    """Fails a number of times, then answers."""
 
+    def __init__(self, failures: int, status: int = 429, retry_after: float | None = None) -> None:
+        self.failures = failures
+        self.error = ModelHTTPError(status, "saved", None, retry_after=retry_after)
+        self.calls = 0
+
+    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise self.error
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, GOOD)])
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record how long the code would wait, without waiting."""
+    waited: list[float] = []
+
+    async def note(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr("core.llm.wait", note)
+    return waited
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_busy_provider_is_asked_again_later(waits: list[float], status: int) -> None:
+    busy = Busy(3, status)
+    answer = asyncio.run(LLM(FunctionModel(busy)).ask(Diagnosis, "Diagnose.", "It failed."))
+    assert answer.label == "APP_BUG"
+    assert waits == [5, 15, 30]
+
+
+def test_provider_that_stays_busy_is_reported_cleanly(waits: list[float]) -> None:
+    busy = Busy(99, 503)
     with pytest.raises(LLMError, match="503"):
-        asyncio.run(LLM(FunctionModel(fail)).ask(Diagnosis, "Diagnose.", "It failed."))
+        asyncio.run(LLM(FunctionModel(busy)).ask(Diagnosis, "Diagnose.", "It failed."))
+    assert busy.calls == 4
+
+
+def test_wait_follows_the_provider_unless_it_is_long(waits: list[float]) -> None:
+    asyncio.run(
+        LLM(FunctionModel(Busy(1, retry_after=20))).ask(Diagnosis, "Diagnose.", "It failed.")
+    )
+    assert waits == [20]
+    with pytest.raises(LLMError, match="429"):  # For example a daily limit.
+        asyncio.run(
+            LLM(FunctionModel(Busy(1, retry_after=7200))).ask(Diagnosis, "Diagnose.", "It failed.")
+        )
+    assert waits == [20]
+
+
+def test_wrong_key_is_reported_at_once(waits: list[float]) -> None:
+    with pytest.raises(LLMError, match="401"):
+        asyncio.run(LLM(FunctionModel(Busy(1, 401))).ask(Diagnosis, "Diagnose.", "It failed."))
+    assert waits == []
 
 
 def test_provider_is_chosen_in_config() -> None:
@@ -96,6 +164,12 @@ def test_provider_is_chosen_in_config() -> None:
     gemini = build_model(
         Settings(llm_provider="gemini", llm_model="gemini-x", gemini_api_key=SecretStr("fake"))
     )
+    openrouter = build_model(
+        Settings(
+            llm_provider="openrouter", llm_model="z-ai/x:free", openrouter_api_key=SecretStr("fake")
+        )
+    )
+    assert (openrouter.system, openrouter.model_name) == ("openrouter", "z-ai/x:free")
     assert gemini.model_name == "gemini-x"
     assert "google" in gemini.system
 
@@ -107,6 +181,7 @@ def test_provider_is_chosen_in_config() -> None:
         (Settings(llm_provider="ollama", ollama_base_url="http://x/v1"), "LLM_MODEL"),
         (Settings(llm_provider="ollama", llm_model="m"), "OLLAMA_BASE_URL"),
         (Settings(llm_provider="gemini", llm_model="m"), "GEMINI_API_KEY"),
+        (Settings(llm_provider="openrouter", llm_model="m"), "OPENROUTER_API_KEY"),
     ],
 )
 def test_missing_setting_is_named(settings: Settings, missing: str) -> None:

@@ -22,6 +22,11 @@ DELETE: list[dict[str, Any]] = [
 ]
 PLAN = {"tests": [ADD_CASE, DELETE_CASE]}
 
+
+def written(**steps: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"tests": [{"test_id": name, "steps": value} for name, value in steps.items()]}
+
+
 Run = Callable[..., tuple[int, Path]]
 
 
@@ -39,21 +44,22 @@ def run(
     requirements = tmp_path / "requirements.md"
     requirements.write_text("Add with Enter. Delete. Pleasant.")
 
-    def steps(*parts: dict[str, Any]) -> dict[str, Any]:
+    def steps(*parts: dict[str, Any]) -> list[dict[str, Any]]:
         # IDs on the first page of todo_good, in page order.
         ids = {"NEW": "e2", "DELETE": "e10"}
         filled = [
             {**part, "element_id": ids[part["element_id"]]} if "element_id" in part else part
             for part in parts
         ]
-        return {"steps": [{"action": "goto", "value": todo_good}, *filled]}
+        return [{"action": "goto", "value": todo_good}, *filled]
 
     def start(
         *flags: str, answers: list[Any] | None = None, llm: SavedLLM | None = None
     ) -> tuple[int, Path]:
-        saved = (
-            answers if answers is not None else [REQUIREMENTS, PLAN, steps(*ADD), steps(*DELETE)]
-        )
+        generated = {"T1": steps(*ADD), "T2": steps(*DELETE)}
+        if "--yes" in flags and "--allow-risky" not in flags:
+            del generated["T2"]
+        saved = answers if answers is not None else [REQUIREMENTS, PLAN, written(**generated)]
         llm = llm or SavedLLM(*saved)
         args = [todo_good, str(requirements), "--run-id", "run1", *flags]
         return main(args, llm), tmp_path / "storage" / "run1"
@@ -98,9 +104,11 @@ def test_one_bad_test_does_not_stop_the_others(
     run: Run, todo_good: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     visible = {"action": "expect_visible", "locator": {"by": "test_id", "value": "counter"}}
-    good = {"steps": [{"action": "goto", "value": todo_good}, visible]}
+    good: list[dict[str, Any]] = [{"action": "goto", "value": todo_good}, visible]
     code, folder = run(
-        "--yes", "--allow-risky", answers=[REQUIREMENTS, PLAN, *[{"steps": []}] * 3, good]
+        "--yes",
+        "--allow-risky",
+        answers=[REQUIREMENTS, PLAN, written(T1=[], T2=good), *[written(T1=[])] * 2],
     )
     assert code == 1
     assert "T1: not run, because no valid steps were generated" in capsys.readouterr().out
@@ -111,7 +119,7 @@ def test_failed_test_shows_its_error(
     run: Run, todo_good: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     missing = {"action": "expect_visible", "locator": {"by": "text", "value": "No such text"}}
-    failing = {"steps": [{"action": "goto", "value": todo_good}, missing]}
+    failing = written(T1=[{"action": "goto", "value": todo_good}, missing])
     code, _ = run("--yes", answers=[REQUIREMENTS, PLAN, failing])
     assert code == 1
     output = capsys.readouterr().out

@@ -86,34 +86,49 @@ Known limits:
 Last verify.sh: exit 0, 2027-01-01, commit "Phase 2: basic explorer"
 
 ## Phase 3: Planner and generator
-Status: in progress. Everything is built, but the live tests have not all passed yet with the normal Gemini connection.
+Status: in progress. Everything is built. Two of the three live tests passed; the full run on `todo_good` still had one false alarm, and its fix has not been tried with a real LLM yet because the free daily limit was reached.
 Checks (with saved LLM answers):
 - [x] Requirements are split into `R1`, `R2` and so on, and vague ones are marked not testable (`test_planner.py`)
 - [x] Every test case has a requirement ID and an expected result (`test_planner.py`)
 - [x] Steps use only element IDs that exist in the site map (`test_generator.py`)
 - [x] One CLI command goes from URL and requirements to test results on `todo_good` (`test_cli.py`)
-- [ ] The live tests pass (`test_live.py`)
+- [ ] All three live tests pass with the final code (`test_live.py`)
+
+Live results with `z-ai/glm-5.3:free` on OpenRouter, latest first:
+| `todo_good` | Cause of the false alarms |
+| --- | --- |
+| 13 of 14 passed | fixed position in a list that already holds items |
+| 12 of 13 passed | the same |
+| 11 of 12 passed | invalid CSS that our own hint suggested |
+| 10 of 14 passed | the LLM had to guess how the page is built |
+
+On `todo_buggy` the last run found all 5 planted bugs. The requirements test passed, also with `nvidia/nemotron-3.5-super-vl:free`.
+An earlier trial with `gemini-3.6-flash` passed 13 of 14; its failure was the `expect_text` bug below.
 
 Failures fixed:
-- Cause: `demo_apps/REQUIREMENTS.md` said that `todo_buggy` has bugs, which would be a hint to the LLM | Fix: moved to `BUGS.md` | Test: `test_buggy_app_does_not_give_the_bugs_away` also reads the requirements
+- Cause: `demo_apps/REQUIREMENTS.md` said that `todo_buggy` has bugs, which would be a hint to the LLM | Fix: moved to `BUGS.md` | Test: `test_buggy_app_does_not_give_the_bugs_away`
 - Cause: `expect_text` read raw page text, where neighbouring elements run together ("Urgent taskHigh") | Fix: compare the text that the user sees, ignoring case | Test: `test_expected_text_is_compared_with_what_the_user_sees`
 - Cause: a test was marked risky because the typed todo was "Buy groceries" | Fix: example text that is typed does not count | Test: `test_typed_text_does_not_make_a_test_risky`
+- Cause: one request per test used up free daily limits | Fix: 5 tests per request; only bad ones are requested again | Test: `test_good_tests_are_kept_when_another_is_bad`
+- Cause: a reasoning model thought for 375 seconds about one group | Fix: low reasoning by default (16 seconds), `LLM_THINKING` changes it | Test: `test_thinking_effort_is_passed_on`
+- Cause: the LLM did not know how pages are built | Fix: the site map has an outline of each page | Test: `test_outline_shows_how_the_page_is_built`
+- Cause: a provider that was busy for a few seconds stopped the run | Fix: ask again after 5, 15 and 30 seconds, but not when a daily limit is reached | Test: `test_busy_provider_is_asked_again_later`
+- Cause: the LLM used `expect_count` for a number on the page, and checked fixed list positions | Fix: both are sent back with an explanation | Test: `test_bad_steps_are_sent_back`
 - Test corrected: the live requirements test expected exactly 9 testable requirements, but splitting "pressing Enter or clicking Add" into two is valid
 
-First live trial (`gemini-3.6-flash`, through Google's OpenAI-compatible address): 14 tests planned for `todo_good`, 13 passed. The failure was the `expect_text` bug above.
-
-Proved by breaking: 13 breaks in separate copies, each caught by a test.
+Proved by breaking: 27 breaks in separate copies, each caught by a test.
 
 Decisions:
-- An LLM answer that breaks a rule is sent back with the reason, within the same limit of 2 retries.
-- Steps may use a locator instead of an element ID only for something that appears during the test, such as a new todo.
+- OpenRouter was added as a third provider, and `BUILD.md` section 2 was changed, both approved by the user.
+- An LLM answer that breaks a rule is sent back with the reason, within the same limit of 2 retries. Waiting for a busy provider does not count as a retry.
+- Steps may use a locator instead of an element ID for something that is not in the site map, such as a new todo.
 - A test is also marked risky if its text has a word such as delete or pay. Steps of other tests may not click such elements.
 - The LLM is told that the site may have bugs, so that it does not copy wrong behaviour as the expected result.
 - The CLI asks before running the plan, and again for risky tests. `--yes` and `--allow-risky` answer in advance.
 
-Live tests: `cd backend && uv run pytest -m live -n 0`, with `LLM_PROVIDER=gemini`, `LLM_MODEL` and `GEMINI_API_KEY` set. Where the key is added by a proxy, `GEMINI_API_KEY` can hold any text.
+Live tests: `cd backend && uv run pytest -m live -n 0`, with `LLM_PROVIDER=openrouter`, `LLM_MODEL=z-ai/glm-5.3:free` and `OPENROUTER_API_KEY` set. Where the key is added by a proxy, `OPENROUTER_API_KEY` can hold any text. All three need about 11 requests; the free limit is 50 per day.
 
-Last verify.sh: exit 0, 2027-01-01, commit "Phase 3: planner, generator and CLI"
+Last verify.sh: exit 0, 2027-01-01, commit "Add OpenRouter and group LLM requests"
 
 ## Next
 Run the live tests of Phase 3, then start Phase 4: Diagnoser and reporter.

@@ -46,7 +46,15 @@ def page(url: str, *names: str, first_id: int = 1) -> SitePage:
         )
         for number, name in enumerate(names, start=first_id)
     ]
-    return SitePage(id="p1", url=url, title="Todos", depth=0, text="Welcome", elements=elements)
+    return SitePage(
+        id="p1",
+        url=url,
+        title="Todos",
+        depth=0,
+        text="Welcome",
+        outline="<main></main>",
+        elements=elements,
+    )
 
 
 SITE = SiteMap(

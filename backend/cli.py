@@ -17,7 +17,7 @@ from core.executor import check_run_id, run_test
 from core.explorer import ExploreError, explore
 from core.generator import generate_steps
 from core.llm import LLM, LLMError, build_model
-from core.models import Requirement, SiteMap, TestCase
+from core.models import Requirement, SiteMap, Steps, TestCase
 from core.planner import plan_tests, split_requirements
 
 
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None, llm: LLM | None = None) -> int:
         check_run_id(args.run_id)
         settings = FileSettings()
         text = args.requirements.read_text(encoding="utf-8")
-        run = Run(args, settings, llm or LLM(build_model(settings)))
+        run = Run(args, settings, llm or LLM(build_model(settings), settings.llm_thinking))
         return asyncio.run(run.start(text))
     except (ExploreError, LLMError, OSError, ValueError) as e:
         print(f"Stopped: {e}", file=sys.stderr)
@@ -76,9 +76,17 @@ class Run:
             print("Nothing was run")
             return 2
 
+        allowed = [case for case in cases if self.args.allow_risky or not case.risky]
+        print(f"Writing the steps of {len(allowed)} tests")
+        made = await generate_steps(self.llm, allowed, site_map)
         passed = 0
         for case in cases:
-            passed += await self._run_case(case, site_map)
+            if case not in allowed:
+                print(f"{case.id}: not run, because it is risky and was not approved")
+            elif case.id in made.problems:
+                print(f"{case.id}: not run, because {made.problems[case.id][:300]}")
+            else:
+                passed += await self._run_case(case, made.steps[case.id], site_map)
         print(f"\n{passed} of {len(cases)} tests passed. Details: {self.folder}")
         return 0 if passed == len(cases) else 1
 
@@ -90,15 +98,7 @@ class Run:
                 self.args.allow_risky = ask("Also run the RISKY tests? They can change real data.")
         return True
 
-    async def _run_case(self, case: TestCase, site_map: SiteMap) -> bool:
-        if case.risky and not self.args.allow_risky:
-            print(f"{case.id}: not run, because it is risky and was not approved")
-            return False
-        try:
-            steps = await generate_steps(self.llm, case, site_map)
-        except LLMError as e:
-            print(f"{case.id}: not run, because no valid steps were generated. {e}")
-            return False
+    async def _run_case(self, case: TestCase, steps: Steps, site_map: SiteMap) -> bool:
         self._save(f"{case.id}/steps.json", steps.model_dump_json(indent=2, exclude_none=True))
         result = await run_test(
             case.id,

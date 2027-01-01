@@ -26,7 +26,7 @@ A user gives a website URL, software requirements and an optional test login. Th
 | Language | Python 3.12, managed with uv |
 | Test running | Playwright for Python |
 | AI exploring | browser-use 1.0.12, pinned exactly, in its own container |
-| LLM calls | Pydantic AI, with Ollama or Gemini chosen in config |
+| LLM calls | Pydantic AI, with Ollama, Gemini or OpenRouter chosen in config |
 | API | FastAPI |
 | Database and job queue | PostgreSQL with Procrastinate (no Redis) |
 | Web UI | Next.js, TypeScript, shadcn/ui |

@@ -109,13 +109,13 @@ def is_risky(draft: TestDraft) -> bool:
     return draft.risky or risky_word(" ".join([draft.title, *actions])) is not None
 
 
-def describe_site(site_map: SiteMap) -> list[dict[str, object]]:
+def describe_site(site_map: SiteMap, *, outline: bool = False) -> list[dict[str, object]]:
     """Describe the site for a prompt. As JSON, page text cannot be mistaken for our own text."""
     return [
         {
             "url": page.url,
             "title": page.title,
-            "text": page.text,
+            **({"outline": page.outline} if outline else {"text": page.text}),
             "elements": [
                 {
                     "id": element.id,

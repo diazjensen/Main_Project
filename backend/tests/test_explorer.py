@@ -134,6 +134,34 @@ def test_only_locators_that_find_the_element_are_kept(site: Site) -> None:
     assert "typed-before" not in str(elements)
 
 
+def test_outline_shows_how_the_page_is_built(site: Site) -> None:
+    rows = "".join(f"<tr><td>Order {number}</td><td>Paid</td></tr>" for number in range(1, 9))
+    site.pages["/"] = f"""<style>p {{ color: red }}</style><script>var x = "code"</script>
+        <table id="orders" onclick="x()"><tbody>{rows}</tbody></table>
+        <input type="password" value="typed-before" placeholder="Secret word">
+        <input type="checkbox" id="on" checked><input type="checkbox" id="off">
+        <p style="display:none">Invisible</p><p>a &lt;b&gt; "c"</p>"""
+    outline = crawl(site).pages[0].outline
+    assert '<table id="orders"><tbody><tr><td>Order 1</td><td>Paid</td></tr>' in outline
+    assert '<input type="password" placeholder="Secret word">' in outline
+    assert '<input id="on" type="checkbox" checked><input id="off" type="checkbox">' in outline
+    assert "a &lt;b&gt; " in outline
+    assert "Order 5" in outline
+    assert "Order 6" not in outline
+    assert "(3 more tr)" in outline
+    for hidden in ("code", "color", "Invisible", "typed-before", "onclick"):
+        assert hidden not in outline
+
+
+def test_outline_of_a_huge_page_is_cut(site: Site) -> None:
+    site.pages["/"] = "".join(
+        f"<section><h{level}>{'y' * 70}</h{level}><p>{'x' * 70}</p></section>" * 5
+        + f"<div id='{level}'>" * 30
+        for level in range(1, 7)
+    )
+    assert len(crawl(site).pages[0].outline) == 6000
+
+
 def test_elements_added_by_a_script_are_found(site: Site) -> None:
     def slow(request: BaseHTTPRequestHandler) -> None:
         time.sleep(0.5)  # A slow server, so the explorer really has to wait.

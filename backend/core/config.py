@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+Thinking = Literal["low", "medium", "high"]
+
 PORTS = {"http": 80, "https": 443}
 
 
@@ -21,10 +23,13 @@ def parse_origin(origin: str) -> tuple[str, int]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_ignore_empty=True)
 
-    llm_provider: Literal["ollama", "gemini"] | None = None
+    llm_provider: Literal["ollama", "gemini", "openrouter"] | None = None
     llm_model: str | None = None
+    # How long a reasoning model thinks before it answers.
+    llm_thinking: Thinking = "low"
     ollama_base_url: str | None = None
     gemini_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
 
     # Hosts and ports on private addresses that the browser may still open.
     allowed_private_origins: Annotated[frozenset[tuple[str, int]], NoDecode] = frozenset()

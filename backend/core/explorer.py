@@ -31,6 +31,7 @@ PAGE_LIMIT = 30  # Seconds for one page, including listing its elements.
 MAX_ELEMENTS = 150
 ELEMENT_WAIT_MS = 1000
 MAX_TEXT = 3000
+MAX_OUTLINE = 6000
 MAX_NAME = 120
 
 RISKY_WORDS = {
@@ -77,11 +78,38 @@ COLLECT = """
     [contenteditable=true], [data-testid]`;
   const isVisible = (element) =>
     element.checkVisibility({ visibilityProperty: true }) && element.getClientRects().length > 0;
+  const escape = (text) =>
+    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const shown = ["id", "class", "role", "type", "name", "placeholder", "aria-label", "data-testid"];
+  const outline = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return escape(clean(node.data).slice(0, 80));
+    if (node.nodeType !== Node.ELEMENT_NODE || !node.checkVisibility()) return "";
+    const tag = node.localName;
+    if (["script", "style", "noscript", "template"].includes(tag)) return "";
+    const attributes = shown
+      .filter((name) => node.getAttribute(name))
+      .map((name) => ` ${name}="${escape(node.getAttribute(name).slice(0, 80))}"`);
+    const start = `<${tag}${attributes.join("")}${node.checked ? " checked" : ""}>`;
+    if (["input", "img", "br", "hr"].includes(tag)) return start;
+    if (["svg", "canvas", "iframe", "textarea"].includes(tag)) return `${start}</${tag}>`;
+    const counts = {};
+    const parts = [];
+    for (const child of node.childNodes) {
+      const name = child.localName;
+      if (name) counts[name] = (counts[name] ?? 0) + 1;
+      if (!name || counts[name] <= 5) parts.push(outline(child));
+    }
+    const more = Object.entries(counts)
+      .filter(([, count]) => count > 5)
+      .map(([name, count]) => `(${count - 5} more ${name})`);
+    return `${start}${parts.join("")}${more.join("")}</${tag}>`;
+  };
   const isField = (element) => ["input", "select", "textarea"].includes(element.localName);
   return {
     isPage: document.contentType === "text/html" || document.contentType.includes("xhtml"),
     title: clean(document.title),
     text: clean(document.body?.innerText).slice(0, limits.text),
+    outline: document.body ? outline(document.body).slice(0, limits.outline) : "",
     links: [...document.querySelectorAll("a[href], area[href]")].map((link) => ({
       url: link.href,
       words: [link.textContent, link.getAttribute("aria-label"), link.title,
@@ -266,13 +294,16 @@ class Crawl:
             title=found["title"],
             depth=depth,
             text=found["text"],
+            outline=found["outline"],
             elements=elements,
         )
         return Visit(site_page, found["links"])
 
     async def _list_elements(self, page: Page) -> tuple[dict[str, Any], list[Element], int]:
         """Return what the page holds, its elements, and how many elements disappeared."""
-        found = await page.evaluate(COLLECT, {"elements": MAX_ELEMENTS, "text": MAX_TEXT})
+        found = await page.evaluate(
+            COLLECT, {"elements": MAX_ELEMENTS, "text": MAX_TEXT, "outline": MAX_OUTLINE}
+        )
         if not found["isPage"]:
             raise Unusable("not a web page")
         elements: list[Element] = []
