@@ -23,5 +23,40 @@ Setup on a new machine: `cd backend && uv sync && uv run playwright install chro
 
 Last verify.sh: exit 0, 2026-12-31, commit dbf46a1
 
+## Phase 1: Models, LLM wrapper and executor
+Status: done
+Checks:
+- [x] Every allowed action works on `todo_good` (`test_executor.py`)
+- [x] Bad JSON, unknown actions and tests with no `expect_*` step are rejected (`test_models.py`)
+- [x] A failed step saves a screenshot, page HTML, console errors and network logs
+- [x] A failed test is tried once more in a fresh browser, and both attempts are saved
+- [x] A step stops after 10 seconds and a test after 120 seconds (`test_config.py` checks the values, `test_executor.py` checks with shorter limits that they are enforced)
+- [x] Invalid LLM output is retried at most 2 more times, then fails cleanly (`test_llm.py`)
+- [x] The same hand-written test passes on `todo_good` and fails on `todo_buggy`, for each of the 5 bugs
+
+Failures fixed:
+- Cause: a cancelled Playwright call waits for the browser to confirm, so a frozen page ignored the step limit | Fix: `within()` in `executor.py` stops waiting when time is up | Test: `test_step_stops_at_its_limit_even_if_the_page_hangs`
+- Cause: a step that was cut off by the test limit was recorded as passed | Fix: a step counts as passed only after it finishes | Test: status check added to `test_test_stops_at_its_limit`
+- Cause: two redaction patterns also matched ordinary text, such as `author=` | Fix: narrower patterns | Test: `test_ordinary_text_is_kept`
+- Test corrected: the evidence test had its secrets written in the page source, which is itself evidence
+- Test corrected: Pydantic AI needs an object as the answer, so a list of steps must be a field of one. The Phase 3 generator must do the same.
+
+Proved by breaking: 14 breaks in separate copies, each caught by a test.
+
+Decisions:
+- All browser traffic goes through a local filtering proxy (`core/guard.py`), because Playwright's request interception does not see redirects.
+- After each action the executor waits until the page makes no requests. Without this, bug B1 was missed.
+- Failed first and passed second is saved as `flaky`. The 120-second limit is per attempt.
+- Actions may fall back to an element's next locator. `expect_*` steps may not.
+- Headers and bodies are never recorded. Passwords typed into password fields are removed from saved text.
+- Tests run in 4 parallel processes (`pytest-xdist`).
+
+Known limits:
+- Steps stay on the first tab. A link that opens a new tab is not followed.
+- Only password fields are covered in screenshots. A secret that the page shows as text is still visible there.
+- HTTPS is tested only at the proxy, not with a real HTTPS site. No real LLM has been called yet.
+
+Last verify.sh: exit 0, 2027-01-01, commit "Phase 1: models, LLM wrapper and executor"
+
 ## Next
-Phase 1: Models, LLM wrapper and executor. Not started.
+Phase 2: Basic explorer. Not started.

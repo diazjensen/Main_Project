@@ -2,7 +2,9 @@
 
 import subprocess
 import sys
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -37,7 +39,8 @@ def todo_buggy() -> Iterator[str]:
     yield from serve("todo_buggy")
 
 
-@pytest.fixture(scope="session")
+# Module scope: the sync API keeps an event loop running, which would block asyncio.run elsewhere.
+@pytest.fixture(scope="module")
 def browser() -> Iterator[Browser]:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -52,3 +55,53 @@ def page(browser: Browser) -> Iterator[Page]:
     context.set_default_timeout(5_000)
     yield context.new_page()
     context.close()
+
+
+class Site:
+    """A tiny web server for tests. Pages are HTML text or functions that answer the request."""
+
+    def __init__(self) -> None:
+        self.pages: dict[str, str | Callable[[BaseHTTPRequestHandler], None]] = {}
+        self.hits: list[str] = []
+        self.cookies: list[str | None] = []
+        site = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                path = self.path.split("?")[0]
+                site.hits.append(path)
+                site.cookies.append(self.headers.get("Cookie"))
+                page = site.pages.get(path)
+                if callable(page):
+                    page(self)
+                else:
+                    self.send_response(200 if page is not None else 404)
+                    self.send_header("Content-Type", "text/html")
+                    self.end_headers()
+                    self.wfile.write((page or "").encode())
+
+            def log_message(self, format: str, *args: object) -> None:
+                """Keep test output quiet."""
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def site() -> Iterator[Site]:
+    site = Site()
+    yield site
+    site.close()
+
+
+@pytest.fixture
+def internal_site() -> Iterator[Site]:
+    """A second server, for tests that must never reach it."""
+    site = Site()
+    yield site
+    site.close()
