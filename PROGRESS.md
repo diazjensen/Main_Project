@@ -85,5 +85,30 @@ Known limits:
 
 Last verify.sh: exit 0, 2027-01-01, commit "Phase 2: basic explorer"
 
+## Phase 3: Planner and generator
+Status: in progress. Everything is built, but the live tests with Gemini have not run yet: no API key is saved.
+Checks (with saved LLM answers):
+- [x] Requirements are split into `R1`, `R2` and so on, and vague ones are marked not testable (`test_planner.py`)
+- [x] Every test case has a requirement ID and an expected result (`test_planner.py`)
+- [x] Steps use only element IDs that exist in the site map (`test_generator.py`)
+- [x] One CLI command goes from URL and requirements to test results on `todo_good` (`test_cli.py`)
+- [ ] The live tests pass (`test_live.py`)
+
+Failures fixed:
+- Cause: `demo_apps/REQUIREMENTS.md` said that `todo_buggy` has bugs, which would be a hint to the LLM | Fix: moved to `BUGS.md` | Test: `test_buggy_app_does_not_give_the_bugs_away` also reads the requirements
+
+Proved by breaking: 13 breaks in separate copies, each caught by a test.
+
+Decisions:
+- An LLM answer that breaks a rule is sent back with the reason, within the same limit of 2 retries.
+- Steps may use a locator instead of an element ID only for something that appears during the test, such as a new todo.
+- A test is also marked risky if its text has a word such as delete or pay. Steps of other tests may not click such elements.
+- The LLM is told that the site may have bugs, so that it does not copy wrong behaviour as the expected result.
+- The CLI asks before running the plan, and again for risky tests. `--yes` and `--allow-risky` answer in advance.
+
+Live tests: `cd backend && uv run pytest -m live -n 0`, with `LLM_PROVIDER=gemini`, `LLM_MODEL` and `GEMINI_API_KEY` set. Where the key is added by a proxy, `GEMINI_API_KEY` can hold any text.
+
+Last verify.sh: exit 0, 2027-01-01, commit "Phase 3: planner, generator and CLI"
+
 ## Next
-Phase 3: Planner and generator. Not started. Its live tests need an LLM: Ollama or Gemini, not chosen yet.
+Run the live tests of Phase 3, then start Phase 4: Diagnoser and reporter.

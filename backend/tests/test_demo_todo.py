@@ -161,3 +161,5 @@ def test_buggy_app_does_not_give_the_bugs_away() -> None:
     assert "static/app.js" in names
     for name in names:
         assert not re.search(r"bug|planted", (app / name).read_text(), re.I), name
+    requirements = (DEMO_APPS / "REQUIREMENTS.md").read_text()
+    assert not re.search(r"bug|planted|break", requirements, re.I)

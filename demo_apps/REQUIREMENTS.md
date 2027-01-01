@@ -1,7 +1,5 @@
 # Todo app requirements
 
-Both todo apps are meant to do this. `todo_good` does; `todo_buggy` breaks five of them.
-
 1. A user can add a todo by typing a title and pressing Enter or clicking Add.
 2. A title that is empty or only spaces is rejected with the message "Enter a title".
 3. A todo can have High, Normal or Low priority. High is listed first and Low last.

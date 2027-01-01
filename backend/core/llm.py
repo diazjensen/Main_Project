@@ -1,6 +1,8 @@
 """Asks the chosen LLM for an answer in a given format."""
 
-from pydantic_ai import Agent
+from collections.abc import Callable
+
+from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.exceptions import AgentRunError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel
@@ -24,10 +26,17 @@ class LLM:
     def __init__(self, model: Model) -> None:
         self.model = model
 
-    async def ask[T](self, output_type: type[T], instructions: str, prompt: str) -> T:
+    async def ask[T](
+        self,
+        output_type: type[T],
+        instructions: str,
+        prompt: str,
+        check: Callable[[T], None] | None = None,
+    ) -> T:
         """Return a validated answer. An invalid one is sent back at most MAX_RETRIES times.
 
-        The output type must be a JSON object, not a list.
+        The output type must be a JSON object, not a list. `check` can reject an answer by
+        raising ValueError, and the LLM is told the message.
         """
         agent = Agent(
             self.model,
@@ -36,6 +45,16 @@ class LLM:
             retries=MAX_RETRIES,
             model_settings=ModelSettings(request_timeout=REQUEST_TIMEOUT),
         )
+
+        @agent.output_validator
+        def run_check(output: T) -> T:
+            if check:
+                try:
+                    check(output)
+                except ValueError as e:
+                    raise ModelRetry(str(e)) from e
+            return output
+
         # Pydantic AI counts some kinds of retry separately. This caps them all together.
         limits = UsageLimits(request_limit=MAX_RETRIES + 1)
         try:

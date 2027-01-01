@@ -126,16 +126,28 @@ class Steps(RootModel[list[Step]]):
         return self
 
 
-class TestCase(Model):
+class Requirement(Model):
+    id: RequirementId
+    text: Text
+    testable: bool
+    reason: str  # Why it is not testable. Empty if it is.
+
+
+class TestDraft(Model):
+    """A test case as the LLM writes it, before it gets its ID."""
+
     __test__: ClassVar[bool] = False  # Tells pytest that this is not a test class.
 
-    id: TestId
     requirement_ids: Annotated[list[RequirementId], Field(min_length=1)]
     title: Text
     type: Literal["positive", "negative", "edge"]
     actions: Annotated[list[Text], Field(min_length=1)]
     expected: Text
     risky: bool
+
+
+class TestCase(TestDraft):
+    id: TestId
 
 
 class Diagnosis(Model):

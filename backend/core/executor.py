@@ -41,6 +41,11 @@ class StepFailed(Exception):
     """The step could not be done, or its expectation was not met."""
 
 
+def check_run_id(run_id: str) -> None:
+    if not RUN_ID.fullmatch(run_id):
+        raise ValueError(f"The run ID cannot be used as a folder name: {run_id!r}")
+
+
 async def run_test(
     test_id: str,
     steps: Steps,
@@ -51,8 +56,7 @@ async def run_test(
     secrets: Iterable[str] | None = None,
 ) -> TestResult:
     """Run a test at most twice and save result.json next to its evidence."""
-    if not RUN_ID.match(run_id):
-        raise ValueError(f"run ID cannot be used as a folder name: {run_id!r}")
+    check_run_id(run_id)
     by_id = {element.id: element for element in elements}
     redactor = Redactor(secrets or ())
     attempts: list[Attempt] = []

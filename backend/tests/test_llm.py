@@ -112,3 +112,31 @@ def test_provider_is_chosen_in_config() -> None:
 def test_missing_setting_is_named(settings: Settings, missing: str) -> None:
     with pytest.raises(LLMError, match=missing):
         build_model(settings)
+
+
+def test_failed_check_is_sent_back_to_the_llm() -> None:
+    seen: list[str] = []
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(str(messages[-1]))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, GOOD)])
+
+    def check(diagnosis: Diagnosis) -> None:
+        if len(seen) < 2:
+            raise ValueError("ev3 does not exist")
+
+    llm = LLM(FunctionModel(answer))
+    assert asyncio.run(llm.ask(Diagnosis, "Diagnose.", "It failed.", check)).label == "APP_BUG"
+    assert len(seen) == 2
+    assert "ev3 does not exist" in seen[1]
+
+
+def test_check_that_never_passes_fails_after_two_retries() -> None:
+    answers = SavedAnswers(GOOD, GOOD, GOOD, GOOD)
+
+    def check(diagnosis: Diagnosis) -> None:
+        raise ValueError("no")
+
+    with pytest.raises(LLMError, match="valid answer"):
+        asyncio.run(LLM(FunctionModel(answers)).ask(Diagnosis, "Diagnose.", "It failed.", check))
+    assert answers.calls == 3

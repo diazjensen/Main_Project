@@ -1,7 +1,7 @@
 # Planted bugs in todo_buggy
 
 `todo_buggy` is a copy of `todo_good` with these five changes and nothing else.
-Requirement numbers refer to `REQUIREMENTS.md`.
+Both apps are meant to meet `REQUIREMENTS.md`, and requirement numbers refer to it.
 Never give this file to the LLM: it is the answer key for measuring results.
 
 | Bug | Requirement | Steps | Expected | Actual | Cause | Diagnosis |
