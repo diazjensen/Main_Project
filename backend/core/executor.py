@@ -104,6 +104,7 @@ class AttemptRunner:
         self.notes: list[str] = []
         self.page: Page | None = None
         self.recorder: Recorder | None = None
+        self.crashed = True  # Until a page is open.
 
     async def run(self, number: int) -> Attempt:
         started = time.monotonic()
@@ -127,6 +128,7 @@ class AttemptRunner:
             except (PlaywrightError, StepFailed) as e:
                 error = self._clean_error(e)
             seconds = time.monotonic() - started
+            crashed = self.crashed  # Closing the browser sets it too.
             if error is not None:
                 await self._save_evidence()
             if browser:
@@ -139,6 +141,7 @@ class AttemptRunner:
             steps=self.results,
             failed_step=failed_step,
             error=error,
+            crashed=crashed and error is not None,
             evidence=self.evidence,
             notes=self.notes,
         )
@@ -157,7 +160,13 @@ class AttemptRunner:
         context = await new_context(browser, self.wait_ms)
         self.recorder = Recorder(context)
         self.page = await context.new_page()
+        self.crashed = False
+        self.page.on("crash", self._on_crash)
+        browser.on("disconnected", self._on_crash)
         return self.page, self.recorder
+
+    def _on_crash(self, source: Page | Browser) -> None:
+        self.crashed = True
 
     async def _run_step(
         self, page: Page, recorder: Recorder, proxy: FilterProxy, step: Step

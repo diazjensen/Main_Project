@@ -180,6 +180,7 @@ class Attempt(Model):
     steps: list[StepResult]
     failed_step: int | None = None  # Counted from 0. None if the browser did not start.
     error: str | None = None
+    crashed: bool = False  # The browser crashed or did not start.
     evidence: list[Evidence] = []
     notes: list[str] = []  # Evidence that could not be saved, and why.
 
@@ -190,3 +191,32 @@ class TestResult(Model):
     test_id: TestId
     status: Literal["passed", "failed", "flaky"]  # Flaky: failed first, then passed.
     attempts: Annotated[list[Attempt], Field(min_length=1, max_length=2)]
+
+
+class TestReport(Model):
+    __test__: ClassVar[bool] = False
+
+    case: TestCase
+    status: Literal["passed", "failed", "flaky", "not_run", "not_approved"]
+    note: str  # Why it was not run. Empty if it was.
+    result: TestResult | None
+    diagnosis: Diagnosis | None
+    diagnosis_problem: str  # Why a failed test has no diagnosis.
+    needs_review: bool
+
+
+RequirementStatus = Literal["Passed", "Failed", "Inconclusive", "Not tested"]
+
+
+class RequirementReport(Model):
+    requirement: Requirement
+    status: RequirementStatus
+    reason: str
+    test_ids: list[TestId]
+
+
+class Report(Model):
+    run_id: str
+    url: str
+    requirements: list[RequirementReport]
+    tests: list[TestReport]

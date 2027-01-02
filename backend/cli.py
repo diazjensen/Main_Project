@@ -13,12 +13,14 @@ from pathlib import Path
 from pydantic_settings import SettingsConfigDict
 
 from core.config import Settings
+from core.diagnoser import Failure, diagnose
 from core.executor import check_run_id, run_test
 from core.explorer import ExploreError, explore
 from core.generator import generate_steps
 from core.llm import LLM, LLMError, build_model
-from core.models import Requirement, SiteMap, Steps, TestCase
+from core.models import Report, Requirement, SiteMap, Steps, TestCase, TestResult
 from core.planner import plan_tests, split_requirements
+from core.reporter import build_report, to_html
 
 
 class FileSettings(Settings):
@@ -79,15 +81,47 @@ class Run:
         allowed = [case for case in cases if self.args.allow_risky or not case.risky]
         print(f"Writing the steps of {len(allowed)} tests")
         made = await generate_steps(self.llm, allowed, site_map)
-        passed = 0
+        results: dict[str, TestResult] = {}
         for case in cases:
             if case not in allowed:
                 print(f"{case.id}: not run, because it is risky and was not approved")
             elif case.id in made.problems:
                 print(f"{case.id}: not run, because {made.problems[case.id][:300]}")
             else:
-                passed += await self._run_case(case, made.steps[case.id], site_map)
-        print(f"\n{passed} of {len(cases)} tests passed. Details: {self.folder}")
+                results[case.id] = await self._run_case(case, made.steps[case.id], site_map)
+
+        elements = {element.id: element for page in site_map.pages for element in page.elements}
+        failures = [
+            Failure(case, made.steps[case.id], results[case.id], elements)
+            for case in cases
+            if case.id in results and results[case.id].status != "passed"
+        ]
+        if failures:
+            print(f"\nExplaining {len(failures)} failures")
+        explained = await diagnose(
+            self.llm,
+            failures,
+            requirements=requirements,
+            background=text,
+            start_url=site_map.start_url,
+            storage=self.settings.storage_dir,
+        )
+        report = build_report(
+            run_id=self.args.run_id,
+            url=self.args.url,
+            requirements=requirements,
+            cases=cases,
+            approved={case.id for case in allowed},
+            problems=made.problems,
+            results=results,
+            diagnoses=explained.results,
+            diagnosis_problems=explained.problems,
+        )
+        self._save("report.json", report.model_dump_json(indent=2))
+        self._save("report.html", to_html(report))
+        show_report(report)
+        passed = sum(result.status == "passed" for result in results.values())
+        print(f"\n{passed} of {len(cases)} tests passed. Report: {self.folder / 'report.html'}")
         return 0 if passed == len(cases) else 1
 
     def _approve(self, cases: list[TestCase]) -> bool:
@@ -98,7 +132,7 @@ class Run:
                 self.args.allow_risky = ask("Also run the RISKY tests? They can change real data.")
         return True
 
-    async def _run_case(self, case: TestCase, steps: Steps, site_map: SiteMap) -> bool:
+    async def _run_case(self, case: TestCase, steps: Steps, site_map: SiteMap) -> TestResult:
         self._save(f"{case.id}/steps.json", steps.model_dump_json(indent=2, exclude_none=True))
         result = await run_test(
             case.id,
@@ -112,7 +146,7 @@ class Run:
         if last.error:
             where = "" if last.failed_step is None else f"{steps.root[last.failed_step].action}: "
             print(f"    {where}{last.error.splitlines()[0]}")
-        return result.status == "passed"
+        return result
 
     def _save(self, name: str, content: str) -> None:
         path = self.folder / name
@@ -137,6 +171,21 @@ def show_plan(requirements: list[Requirement], cases: list[TestCase]) -> None:
             print(f"        - {action}")
         print(f"        Expected: {case.expected}")
     print()
+
+
+def show_report(report: Report) -> None:
+    for test in report.tests:
+        if found := test.diagnosis:
+            review = "  Needs review" if test.needs_review else ""
+            print(f"{test.case.id}: {found.label} ({found.confidence:.0%}){review}")
+            print(f"    {found.reason}")
+            print(f"    Suggested fix: {found.suggested_fix}")
+        elif test.diagnosis_problem:
+            print(f"{test.case.id}: no diagnosis, because {test.diagnosis_problem[:300]}")
+    print("\nResults")
+    for item in report.requirements:
+        reason = f"  ({item.reason})" if item.reason else ""
+        print(f"  {item.requirement.id}  {item.status}{reason}")
 
 
 if __name__ == "__main__":

@@ -71,10 +71,40 @@ BAD_STEPS: list[tuple[list[dict[str, Any]], str]] = [
         ],
         "position",
     ),
+    (
+        [
+            GOTO,
+            {
+                "action": "expect_text",
+                "locator": {"by": "role", "value": "checkbox", "name": "Buy milk"},
+                "value": "Buy milk",
+            },
+        ],
+        "contains no text",
+    ),
     ([GOTO, DELETE, VISIBLE], "risky"),
     ([GOTO, DELETE_BY_NAME, VISIBLE], "risky"),
     ([], "expect_"),
 ]
+
+
+@pytest.mark.parametrize(
+    ("selector", "allowed"),
+    [
+        ("li:first-child", False),
+        ("li:nth-child(1):has-text('B')", False),
+        ("li:nth-child(12)", False),
+        ("li:last-of-type", False),
+        (":nth-match(li, 1)", False),
+        ("li:has-text('A') ~ li:has-text('B')", True),
+        ("tr:has-text('A') td:nth-child(2)", True),  # A column does not depend on other items.
+    ],
+)
+def test_position_of_an_item_is_sent_back(selector: str, allowed: bool) -> None:
+    step = {"action": "expect_visible", "locator": {"by": "css", "value": selector}}
+    llm, made = generate([ADD], answer(T1=[GOTO, step]), answer(T1=GOOD))
+    assert set(made.steps) == {"T1"}
+    assert len(llm.prompts) == (1 if allowed else 2)
 
 
 @pytest.mark.parametrize(("bad", "message"), BAD_STEPS)

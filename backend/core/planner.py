@@ -21,6 +21,7 @@ Split the text into single requirements. Each one describes one behaviour.
 - Background information, such as the data the app starts with, is not a requirement.
 - testable is true only if a person could do something in the browser and see clearly whether the
   requirement is met. Words such as "fast", "nice" or "easy" without a measure are not testable.
+- Whether data is kept is testable, because the tester can reload the page and look again.
 - If testable is false, say why in reason. Otherwise leave reason empty.
 - Requirements about other systems, such as emails or databases, are not testable in the browser.
 """

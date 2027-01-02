@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from cli import main
-from core.models import SiteMap, TestResult
+from core.models import Report, SiteMap, TestResult
 from tests.saved_answers import ADD_CASE, DELETE_CASE, REQUIREMENTS, SavedLLM
 
 ADD: list[dict[str, Any]] = [
@@ -71,6 +71,7 @@ def test_full_run_on_todo_good(run: Run, capsys: pytest.CaptureFixture[str]) -> 
     code, folder = run("--yes", "--allow-risky")
     output = capsys.readouterr().out
     assert code == 0, output
+    assert "R1  Passed" in output
     for text in ("R3", "not testable", "No clear result.", "T1", "passed", "2 of 2 tests passed"):
         assert text in output
     assert SiteMap.model_validate_json((folder / "site_map.json").read_text()).pages
@@ -120,11 +121,52 @@ def test_failed_test_shows_its_error(
 ) -> None:
     missing = {"action": "expect_visible", "locator": {"by": "text", "value": "No such text"}}
     failing = written(T1=[{"action": "goto", "value": todo_good}, missing])
-    code, _ = run("--yes", answers=[REQUIREMENTS, PLAN, failing])
+    code, _ = run("--yes", answers=[REQUIREMENTS, PLAN, failing, diagnosis()])
     assert code == 1
     output = capsys.readouterr().out
     assert "T1: failed" in output
     assert "expect_visible" in output
+
+
+def diagnosis(**changes: Any) -> dict[str, Any]:
+    found = {
+        "test_id": "T1",
+        "label": "APP_BUG",
+        "confidence": 0.5,
+        "reason": "The text is missing.",
+        "evidence_ids": ["ev6"],
+        "suggested_fix": "Show the text.",
+    }
+    return {"diagnoses": [{**found, **changes}]}
+
+
+def test_report_explains_failures(
+    run: Run, todo_good: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = {"action": "expect_visible", "locator": {"by": "text", "value": "No such text"}}
+    failing = written(T1=[{"action": "goto", "value": todo_good}, missing])
+    _, folder = run("--yes", answers=[REQUIREMENTS, PLAN, failing, diagnosis()])
+    output = capsys.readouterr().out
+    for text in ("T1: APP_BUG", "50%", "Needs review", "The text is missing.", "R1  Failed"):
+        assert text in output
+    assert "R2  Not tested" in output  # Its only test is risky and was not approved.
+    assert "R3  Not tested" in output
+    report = Report.model_validate_json((folder / "report.json").read_text())
+    assert [item.status for item in report.requirements] == ["Failed", "Not tested", "Not tested"]
+    assert "The text is missing." in (folder / "report.html").read_text()
+
+
+def test_report_is_written_without_a_diagnosis(
+    run: Run, todo_good: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = {"action": "expect_visible", "locator": {"by": "text", "value": "No such text"}}
+    failing = written(T1=[{"action": "goto", "value": todo_good}, missing])
+    wrong = diagnosis(evidence_ids=["ev99"])
+    code, folder = run("--yes", answers=[REQUIREMENTS, PLAN, failing, *[wrong] * 3])
+    assert code == 1
+    assert "T1: no diagnosis, because" in capsys.readouterr().out
+    report = Report.model_validate_json((folder / "report.json").read_text())
+    assert report.requirements[0].status == "Inconclusive"
 
 
 def test_problems_are_reported_without_a_traceback(

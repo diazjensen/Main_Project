@@ -1,7 +1,8 @@
 """Asks the chosen LLM for an answer in a given format."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.exceptions import (
@@ -108,6 +109,68 @@ class LLM:
         except AgentRunError as e:
             raise LLMError(f"The LLM request failed: {e}") from e
         return result.output
+
+
+@dataclass
+class Problem:
+    """Why an answer about one item cannot be used."""
+
+    reason: str
+
+
+@dataclass
+class Answers[R]:
+    results: dict[str, R] = field(default_factory=dict)
+    problems: dict[str, str] = field(default_factory=dict)  # Why an item has no result.
+
+
+async def ask_in_groups[Item, A, R](
+    llm: LLM,
+    output_type: type[A],
+    instructions: str,
+    items: dict[str, Item],
+    size: int,
+    *,
+    make_prompt: Callable[[list[Item]], str],
+    read: Callable[[A], Iterable[tuple[str, R | Problem]]],
+    wanted: str,
+) -> Answers[R]:
+    """Ask about several items per request. Only those with a problem are requested again."""
+    answers: Answers[R] = Answers()
+    ids = list(items)
+    for start in range(0, len(ids), size):
+        waiting = dict.fromkeys(ids[start : start + size], f"the {wanted} are missing")
+
+        def check(answer: A, waiting: dict[str, str] = waiting) -> None:
+            for name in waiting:
+                waiting[name] = f"the {wanted} are missing"
+            for name, found in read(answer):
+                if name not in waiting:
+                    continue
+                if isinstance(found, Problem):
+                    waiting[name] = found.reason
+                else:
+                    answers.results[name] = found
+                    del waiting[name]
+            if waiting:
+                listed = "\n".join(f"- {name}: {reason}" for name, reason in waiting.items())
+                raise ValueError(f"Send only these tests again, corrected:\n{listed}")
+
+        try:
+            prompt = make_prompt([items[name] for name in waiting])
+            await llm.ask(output_type, instructions, prompt, check)
+        except InvalidAnswer:
+            answers.problems |= {
+                name: f"no valid {wanted} were generated: {reason}"
+                for name, reason in waiting.items()
+            }
+        except LLMError as e:
+            # The provider does not answer, for example because a daily limit is reached.
+            answers.problems |= {
+                name: str(e) for name in ids[start:] if name not in answers.results
+            }
+            break
+    return answers
 
 
 def build_model(settings: Settings) -> Model:

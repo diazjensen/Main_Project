@@ -86,15 +86,15 @@ Known limits:
 Last verify.sh: exit 0, 2027-01-01, commit "Phase 2: basic explorer"
 
 ## Phase 3: Planner and generator
-Status: in progress. Everything is built. Two of the three live tests passed; the full run on `todo_good` still had one false alarm, and its fix has not been tried with a real LLM yet because the free daily limit was reached.
+Status: done
 Checks (with saved LLM answers):
 - [x] Requirements are split into `R1`, `R2` and so on, and vague ones are marked not testable (`test_planner.py`)
 - [x] Every test case has a requirement ID and an expected result (`test_planner.py`)
 - [x] Steps use only element IDs that exist in the site map (`test_generator.py`)
 - [x] One CLI command goes from URL and requirements to test results on `todo_good` (`test_cli.py`)
-- [ ] All three live tests pass with the final code (`test_live.py`)
+- [x] All three live tests passed together on commit 24c8b2f with `z-ai/glm-5.3:free`, 15 of 15 on `todo_good` (`test_live.py`)
 
-Live results with `z-ai/glm-5.3:free` on OpenRouter, latest first:
+Earlier live results with `z-ai/glm-5.3:free` on OpenRouter, latest first:
 | `todo_good` | Cause of the false alarms |
 | --- | --- |
 | 13 of 14 passed | fixed position in a list that already holds items |
@@ -130,5 +130,45 @@ Live tests: `cd backend && uv run pytest -m live -n 0`, with `LLM_PROVIDER=openr
 
 Last verify.sh: exit 0, 2027-01-01, commit "Add OpenRouter and group LLM requests"
 
+## Phase 4: Diagnoser and reporter
+Status: done
+Checks:
+- [x] Each rule has its own test, and so does their order (`test_diagnoser.py`)
+- [x] A diagnosis that names missing evidence is rejected (`test_diagnosis_with_missing_evidence_is_rejected`)
+- [x] Confidence below 0.6 shows "Needs review" (`test_low_confidence_needs_review`, `test_report_explains_failures`)
+- [x] Requirement status follows the order in `BUILD.md` (`test_requirement_status`)
+- [x] Live tests pass (`test_live.py`), as listed here
+
+Live results, latest first. The free OpenRouter limit was reached, so the last full runs used Gemini through its OpenAI-compatible address, with a temporary test plugin that is not in the repository:
+| Code | LLM | `todo_good` | `todo_buggy` |
+| --- | --- | --- | --- |
+| final | `gemini-3.6-flash` | 14 of 14 passed, all requirements Passed | 5 of 5 bugs reported, 6 of 6 diagnoses right, nothing else Failed |
+| before the reload fix | `z-ai/glm-5.3:free` | 11 of 11 passed, but 3 requirements wrongly marked not testable | not run |
+| before the position fix | `z-ai/glm-5.3:free` | 12 of 14 passed, both failures diagnosed as TEST_BUG | 5 of 5 bugs, 9 of 9 diagnoses right |
+| before the input fix | `z-ai/glm-5.3:free` | 11 of 13 passed, both failures diagnosed as TEST_BUG | 5 of 5 bugs, 9 of 9 diagnoses right |
+
+- Hand-written cases with `z-ai/glm-5.3:free`: 7 of 7 diagnoses right (4 website bugs, 3 wrong tests). The diagnoser has not changed since.
+- The requirements test passed on the final code with `z-ai/glm-5.3:free`.
+- Not done yet: full runs on the final code with `z-ai/glm-5.3:free`.
+- "Right" was judged by reading each diagnosis and comparing it with `BUGS.md`.
+
+Failures fixed:
+- Cause: the LLM expected a checkbox to contain text, which a field never does | Fix: such a step is sent back | Test: `test_bad_steps_are_sent_back`
+- Cause: our own example "the first row" made the LLM look for a new todo at the top of the list | Fix: the example is gone, and every position in a list is sent back, except table columns | Test: `test_position_of_an_item_is_sent_back`
+- Cause: the LLM called "stays after a reload" not testable | Fix: the instructions say that the tester can reload | Test: the live test of `todo_good` now also needs every requirement to be Passed
+
+Proved by breaking: 20 breaks in separate copies, each caught by a test. One more break changed nothing that can happen, so a stronger version replaced it.
+
+Decisions:
+- Rule 1: the home page counts as not loaded only if it never loaded during the attempt. If it breaks later, the test caused it, so the other rules decide. A 5xx answer counts as not loaded.
+- Rule 3: a check makes no requests itself, so requests since the last action count too.
+- Rule 4 looks only at the start of the browser's own message, so text on a page cannot trigger it.
+- A flaky test, or an approved one that could not be run, makes its requirement Inconclusive.
+- The LLM gets up to 4 failures per request, without the screenshot, and may name only evidence that it was given.
+- If the LLM gives no valid diagnosis, the report says so and the requirement is Inconclusive.
+- Each run saves `report.json` and `report.html`. The page has no scripts, and all text from outside is escaped.
+
+Last verify.sh: exit 0, 2027-01-02, commit "Add diagnoser and reporter"
+
 ## Next
-Run the live tests of Phase 3, then start Phase 4: Diagnoser and reporter.
+Phase 5: browser-use explorer.
