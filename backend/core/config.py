@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
 
+    # The AI explorer. Without these, only the basic explorer is used.
+    gateway_url: str | None = None
+    gateway_token: SecretStr | None = None
+
     # Hosts and ports on private addresses that the browser may still open.
     allowed_private_origins: Annotated[frozenset[tuple[str, int]], NoDecode] = frozenset()
     storage_dir: Path = Path(__file__).resolve().parents[2] / "storage"

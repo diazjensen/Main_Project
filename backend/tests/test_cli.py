@@ -74,6 +74,7 @@ def test_full_run_on_todo_good(run: Run, capsys: pytest.CaptureFixture[str]) -> 
     assert "R1  Passed" in output
     for text in ("R3", "not testable", "No clear result.", "T1", "passed", "2 of 2 tests passed"):
         assert text in output
+    assert "The AI explorer is not set up" in output
     assert SiteMap.model_validate_json((folder / "site_map.json").read_text()).pages
     plan = json.loads((folder / "plan.json").read_text())
     assert [item["id"] for item in plan["requirements"]] == ["R1", "R2", "R3"]

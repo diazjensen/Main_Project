@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -14,29 +15,34 @@ ROOT = Path(__file__).resolve().parents[2]
 DEMO_APPS = ROOT / "demo_apps"
 
 
-def serve(app: str) -> Iterator[str]:
+@contextmanager
+def serve(app: str, host: str = "127.0.0.1") -> Iterator[str]:
     """Run a demo app on a free port and yield its base URL."""
     server = DEMO_APPS / app / "server.py"
     with subprocess.Popen(
-        [sys.executable, str(server), "--port", "0"], stdout=subprocess.PIPE, text=True
+        [sys.executable, str(server), "--host", host, "--port", "0"],
+        stdout=subprocess.PIPE,
+        text=True,
     ) as process:
         try:
             assert process.stdout is not None
             line = process.stdout.readline().strip()
             assert line.startswith("Serving on http://"), f"{app} did not start: {line!r}"
-            yield line.removeprefix("Serving on ")
+            yield line.removeprefix("Serving on ").replace("0.0.0.0", "localhost")
         finally:
             process.terminate()
 
 
 @pytest.fixture(scope="session")
 def todo_good() -> Iterator[str]:
-    yield from serve("todo_good")
+    with serve("todo_good") as url:
+        yield url
 
 
 @pytest.fixture(scope="session")
 def todo_buggy() -> Iterator[str]:
-    yield from serve("todo_buggy")
+    with serve("todo_buggy") as url:
+        yield url
 
 
 # Module scope: the sync API keeps an event loop running, which would block asyncio.run elsewhere.
@@ -62,6 +68,7 @@ class Site:
 
     def __init__(self) -> None:
         self.pages: dict[str, str | Callable[[BaseHTTPRequestHandler], None]] = {}
+        self.posts: Callable[[BaseHTTPRequestHandler], None] | None = None
         self.hits: list[str] = []
         self.cookies: list[str | None] = []
         site = self
@@ -82,6 +89,9 @@ class Site:
 
             def do_POST(self) -> None:
                 site.hits.append(f"POST {self.path}")
+                if site.posts:
+                    site.posts(self)
+                    return
                 self.send_response(204)
                 self.end_headers()
 

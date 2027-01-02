@@ -89,6 +89,8 @@ class SiteMap(Model):
     start_url: str
     pages: Annotated[list[SitePage], Field(min_length=1)]
     skipped: list[SkippedLink]
+    explorer: Literal["basic", "browser-use"] = "basic"
+    explorer_note: str = ""  # Why the AI explorer was not used.
 
 
 class Step(Model):

@@ -39,6 +39,15 @@ def is_public(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
+def is_loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 async def check_address(host: str, port: int, allowed: Allowed) -> list[str]:
     """Return the host's addresses, or raise BlockedAddress if any of them is internal."""
     found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -49,18 +58,28 @@ async def check_address(host: str, port: int, allowed: Allowed) -> list[str]:
 
 
 class FilterProxy:
-    """An HTTP proxy on a free local port. Use it with `async with`."""
+    """An HTTP proxy, by default on a free local port. Use it with `async with`."""
 
-    def __init__(self, allowed: Allowed) -> None:
+    def __init__(
+        self,
+        allowed: Allowed,
+        *,
+        only: Allowed | None = None,
+        host: str = "127.0.0.1",
+        port: int = 0,
+    ) -> None:
         self.allowed = allowed
+        self.only = only  # If set, every other host is refused, also public ones.
+        self.loopback: str | None = None  # Another name for this computer, used inside Docker.
+        self.address = (host, port)
         self.problems: list[str] = []  # Hosts that were blocked or unreachable.
         self.url = ""
         self._server: asyncio.Server | None = None
         self._connections: set[asyncio.Task[None]] = set()
 
     async def __aenter__(self) -> Self:
-        self._server = await asyncio.start_server(self._accept, "127.0.0.1", 0, limit=MAX_HEAD)
-        self.url = f"http://127.0.0.1:{self._server.sockets[0].getsockname()[1]}"
+        self._server = await asyncio.start_server(self._accept, *self.address, limit=MAX_HEAD)
+        self.url = f"http://{self.address[0]}:{self._server.sockets[0].getsockname()[1]}"
         return self
 
     async def __aexit__(
@@ -71,6 +90,10 @@ class FilterProxy:
     ) -> None:
         if self._server:
             self._server.close()
+        await self.disconnect()
+
+    async def disconnect(self) -> None:
+        """Cut every open connection."""
         for task in self._connections:
             task.cancel()
         await asyncio.gather(*self._connections, return_exceptions=True)
@@ -130,8 +153,13 @@ class FilterProxy:
     async def _connect(
         self, host: str, port: int
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
+        if self.only is not None and (host.lower(), port) not in self.only:
+            self.problems.append(f"Not the site of this job: {host}:{port}")
+            return None
         try:
             async with asyncio.timeout(CONNECT_TIMEOUT):
+                if self.loopback and (host.lower(), port) in self.allowed and is_loopback(host):
+                    return await asyncio.open_connection(self.loopback, port)
                 addresses = await check_address(host, port, self.allowed)
                 for address in addresses[:-1]:
                     try:

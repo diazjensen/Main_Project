@@ -40,6 +40,8 @@ check "backend lint" in_dir backend uv run ruff check .
 check "backend types" in_dir backend uv run mypy .
 check "demo apps format" in_dir backend uv run ruff format --check ../demo_apps
 check "demo apps lint" in_dir backend uv run ruff check ../demo_apps
+check "sandbox format" in_dir backend uv run ruff format --check ../explorer_sandbox
+check "sandbox lint" in_dir backend uv run ruff check ../explorer_sandbox
 
 # Three runs, to catch tests that pass only sometimes.
 for i in 1 2 3; do

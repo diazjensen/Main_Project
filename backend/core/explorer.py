@@ -9,6 +9,7 @@ import json
 import logging
 import re
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
@@ -152,6 +153,10 @@ def risky_word(text: str) -> str | None:
     return next((word for word in [*words, *pairs] if word in RISKY_WORDS), None)
 
 
+def risky_address(url: str) -> str | None:
+    return risky_word(unquote(url.split("/", 3)[-1]))
+
+
 def origin(url: str) -> tuple[str, str, int] | None:
     """Return the scheme, host and port, or None if this is not a web address."""
     try:
@@ -182,8 +187,18 @@ def is_same_site(asked: str, opened: str) -> bool:
     return len(names) == 1 and default_ports and (first[0], second[0]) != ("https", "http")
 
 
-async def explore(start_url: str, settings: Settings, *, page_limit: float = PAGE_LIMIT) -> SiteMap:
-    """Open at most MAX_PAGES pages, nearest to the start page first."""
+async def explore(
+    start_url: str,
+    settings: Settings,
+    *,
+    page_limit: float = PAGE_LIMIT,
+    extra: Iterable[str] = (),
+) -> SiteMap:
+    """Open at most MAX_PAGES pages, nearest to the start page first.
+
+    `extra` holds addresses that were found in another way. They are checked like links and come
+    right after the start page.
+    """
     if origin(start_url) is None:
         raise ExploreError(f"The start page needs a full http or https URL: {start_url!r}")
     async with (
@@ -193,7 +208,7 @@ async def explore(start_url: str, settings: Settings, *, page_limit: float = PAG
         browser = await launch(playwright, proxy)
         try:
             context = await new_context(browser, settings.step_timeout * 1000)
-            return await Crawl(context, proxy, settings, page_limit).run(start_url)
+            return await Crawl(context, proxy, settings, page_limit).run(start_url, extra)
         finally:
             await end(browser.close())
 
@@ -219,7 +234,7 @@ class Crawl:
         self.skipped: dict[str, str] = {}
         self.element_count = 0
 
-    async def run(self, start_url: str) -> SiteMap:
+    async def run(self, start_url: str, extra: Iterable[str]) -> SiteMap:
         queue = deque([(start_url, 0)])
         seen = {page_key(start_url)}
         opened = 0
@@ -241,14 +256,15 @@ class Crawl:
             site = site or origin(visit.page.url)
             self.pages.append(visit.page)
             self.element_count += len(visit.page.elements)
-            for link in visit.links:
+            found = [{"url": address, "words": ""} for address in extra] if depth == 0 else []
+            for link in [*found, *visit.links]:
                 target = page_key(link["url"])
                 if target in seen or origin(target) is None:
                     continue
                 seen.add(target)
                 if origin(target) != site:
                     self.skipped[target] = "other site"
-                elif word := risky_word(f"{unquote(target.split('/', 3)[-1])} {link['words']}"):
+                elif word := risky_address(target) or risky_word(link["words"]):
                     self.skipped[target] = f"risky link: {word}"
                 elif depth == MAX_DEPTH:
                     self.skipped[target] = "too deep"

@@ -12,10 +12,11 @@ from pathlib import Path
 
 from pydantic_settings import SettingsConfigDict
 
+from core.ai_explorer import explore_site
 from core.config import Settings
 from core.diagnoser import Failure, diagnose
 from core.executor import check_run_id, run_test
-from core.explorer import ExploreError, explore
+from core.explorer import ExploreError
 from core.generator import generate_steps
 from core.llm import LLM, LLMError, build_model
 from core.models import Report, Requirement, SiteMap, Steps, TestCase, TestResult
@@ -61,7 +62,8 @@ class Run:
     async def start(self, text: str) -> int:
         print(f"Exploring {self.args.url}")
         requirements = await split_requirements(self.llm, text)
-        site_map = await explore(self.args.url, self.settings)
+        site_map = await explore_site(self.args.url, self.settings)
+        print(f"Explorer: {site_map.explorer}. {site_map.explorer_note}".strip())
         self._save("site_map.json", site_map.model_dump_json(indent=2))
         print(f"Found {len(site_map.pages)} pages. Planning tests")
         cases = await plan_tests(self.llm, requirements, site_map, text)

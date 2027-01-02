@@ -12,13 +12,14 @@ from typing import Any
 import pytest
 
 from cli import FileSettings, main
+from core.ai_explorer import explore_site
 from core.config import parse_origin
 from core.diagnoser import Failure, diagnose
 from core.executor import run_test
 from core.llm import LLM, build_model
 from core.models import Diagnosis, Report, Requirement, Steps, TestCase
 from core.planner import split_requirements
-from tests.conftest import DEMO_APPS
+from tests.conftest import DEMO_APPS, serve
 from tests.test_executor import ADD_BLANK, COMPLETED, COUNT_LEFT, COUNTER, DELETE
 
 pytestmark = pytest.mark.live
@@ -163,3 +164,13 @@ def test_diagnoses_tell_bugs_from_wrong_tests(
         **{test.id: "APP_BUG" for test, _ in BUGS},
         **{test.id: "TEST_BUG" for test, _ in MISTAKES},
     }
+
+
+def test_ai_explorer_finds_the_pages_of_todo_good() -> None:
+    """Needs the containers of docker-compose.yml, with GATEWAY_URL and GATEWAY_TOKEN set."""
+    with serve("todo_good", host="0.0.0.0") as url:
+        settings = FileSettings(allowed_private_origins=frozenset({parse_origin(url)}))
+        found = asyncio.run(explore_site(url, settings))
+    assert (found.explorer, found.explorer_note) == ("browser-use", "")
+    pages = {page.url.removeprefix(url).lstrip("/") for page in found.pages}
+    assert pages == {"", "?filter=active", "?filter=completed"}

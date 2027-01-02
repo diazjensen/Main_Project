@@ -8,3 +8,4 @@ node_modules/
 .next/
 storage/*
 !storage/.gitkeep
+explorer_sandbox/certs/*.crt

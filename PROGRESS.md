@@ -170,5 +170,41 @@ Decisions:
 
 Last verify.sh: exit 0, 2027-01-02, commit "Add diagnoser and reporter"
 
+## Phase 5: browser-use explorer
+Status: done
+Checks:
+- [x] It runs in its own container and returns a typed list of URLs (`test_returns_a_typed_list_of_urls`)
+- [x] The sandbox cannot reach the database or a site that is not allowed (`test_cannot_reach_the_database`, `test_cannot_reach_another_site`). The tests run real attacks from inside the sandbox, against a real PostgreSQL.
+- [x] If it fails, takes over 5 minutes or finds only the start page, the basic explorer takes over (`test_ai_explorer.py`)
+- [x] Live test passes (`test_ai_explorer_finds_the_pages_of_todo_good`)
+
+Live results:
+- `todo_good` with `gemini-3.5-flash-lite`: passed twice, in 11 and 14 seconds, with about 9 LLM requests.
+- A small shop where pages open only from buttons: the basic explorer found 2 of 5 pages, the AI explorer all 5. Neither opened "Log out".
+- Other Gemini models were overloaded or had reached their daily limit. The basic explorer took over each time.
+- The LLM was reached through a temporary relay on this computer, because keys are added by a proxy that containers cannot use. The gateway also reached OpenRouter directly over HTTPS, and got the expected 401 for a made-up key. A real key on that direct way is not tested yet.
+- Not done yet: the live tests of phases 3 and 4 on this code, because of the daily limits.
+
+Failures fixed:
+- Cause: the gateway opened the site for a new job while code of the last job could still run | Fix: it opens only after a clean sandbox answers | Test: `test_nothing_is_open_while_the_sandbox_restarts`
+- Cause: code in the sandbox could take over its port and pretend to be the next sandbox | Fix: the port stays taken | Test: `test_has_few_rights`
+- Cause: an address such as `/logout` counted as a found page | Fix: risky addresses are removed first | Test: `test_basic_explorer_takes_over_after_a_useless_answer`
+- Cause: the LLM guessed the names of browser commands | Fix: the instructions show a first step | Test: the live test
+
+Proved by breaking: 34 breaks in separate copies were caught, 3 of them only after new tests were added. One more break changed nothing that can happen.
+
+Decisions:
+- The sandbox has no keys at all, not even the LLM key. A second container, the gateway, is its only way out. It adds the key, chooses the model, limits a job to 40 LLM requests and opens only the site of the job.
+- The sandbox handles one job and then starts again, so nothing stays from one site to the next.
+- The addresses from the AI are not trusted. The basic explorer checks and opens them, and also follows links, up to 15 pages.
+- The AI explorer is off until `GATEWAY_URL` and `GATEWAY_TOKEN` are set.
+- Added two checks to `verify.sh`: format and lint of `explorer_sandbox/`. The sandbox tests need Docker.
+
+Known limits:
+- The AI is told not to submit forms or change anything, but that is an instruction and not a technical block.
+- Files from other hosts, such as a CDN, do not load in the sandbox. A site that needs them may show fewer pages there.
+
+Last verify.sh: exit 0, 2027-01-02, commit "Add browser-use explorer in a sandbox"
+
 ## Next
-Phase 5: browser-use explorer.
+Phase 6: see `BUILD.md`.

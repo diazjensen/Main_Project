@@ -1,0 +1,27 @@
+[project]
+name = "explorer-sandbox"
+version = "0.1.0"
+description = "Explores a website with browser-use, in a container without other access"
+requires-python = ">=3.12,<3.13"
+dependencies = ["browser-use==1.0.12"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers"
+markers = ["live: calls a real LLM; run with `uv run pytest -m live`"]
+
+[tool.ruff]
+extend = "../backend/pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+# The fixed folder is private to the container.
+"explore.py" = ["S108", "S603"]
+"serve.py" = ["S603"]
+"tests/*" = ["S101", "S104", "S105", "S106", "S310", "S603", "S607"]

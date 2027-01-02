@@ -1,0 +1,9 @@
+*
+!backend/core/__init__.py
+!backend/core/guard.py
+!backend/core/gateway.py
+!explorer_sandbox/certs/
+!explorer_sandbox/pyproject.toml
+!explorer_sandbox/uv.lock
+!explorer_sandbox/*.py
+!explorer_sandbox/chromium.sh

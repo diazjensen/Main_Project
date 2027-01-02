@@ -1,0 +1,49 @@
+# The AI explorer: a sandbox for browser-use, and the gateway that is its only way out.
+# The gateway does not start without GATEWAY_TOKEN from .env. Start with: docker compose up --build
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: explorer_sandbox/gateway.Dockerfile
+    environment:
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:-}
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8090}:8090"
+    networks: [sandbox, outside]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8090), 1)"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 500ms
+
+  sandbox:
+    build:
+      context: .
+      dockerfile: explorer_sandbox/Dockerfile
+    environment:
+      PROXY_URL: http://gateway:8080
+      LLM_URL: http://gateway:8081/v1
+    networks: [sandbox]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=1g"]
+    shm_size: 512m
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # It stops after every job, so that the next one gets a clean sandbox.
+    restart: always
+
+networks:
+  outside:
+  sandbox:
+    # No way to the internet, to other containers or to this computer.
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
